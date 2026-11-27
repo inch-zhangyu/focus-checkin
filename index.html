@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7C6BF0">
+<meta name="description" content="番茄钟 + 待办 + 每日打卡，数据存在本机，支持导出备份。">
+<title>专注打卡</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="专注打卡">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="top-bg"></div>
+
+<div class="update-bar" id="updateBar" hidden>
+  <span>有新版本可用</span>
+  <button id="btnUpdate">更新</button>
+  <button class="later" id="btnLater" aria-label="稍后">稍后</button>
+</div>
+
+<div class="app">
+
+  <header class="hero">
+    <div class="hero-row">
+      <div class="brand">
+        <img src="icons/icon-192.png" alt="" class="brand-ico">
+        <div class="brand-text">
+          <b>专注打卡</b>
+          <small id="heroDate">—</small>
+        </div>
+      </div>
+      <button class="round-btn" id="btnSettingsTop" aria-label="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3.2"/>
+          <path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.4-1.1-1.6-2.8-1.7.6a7.6 7.6 0 0 0-2.6-1.5L14.6 4h-3.2l-.3 1.7a7.6 7.6 0 0 0-2.6 1.5l-1.7-.6-1.6 2.8L6.6 10.5a7.6 7.6 0 0 0 0 3l-1.4 1.1 1.6 2.8 1.7-.6a7.6 7.6 0 0 0 2.6 1.5l.3 1.7h3.2l.3-1.7a7.6 7.6 0 0 0 2.6-1.5l1.7.6 1.6-2.8-1.4-1.1Z"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="summary">
+      <div class="sum-item"><b id="sumTotal">0</b><span>累计番茄</span></div>
+      <i class="sum-div"></i>
+      <div class="sum-item"><b id="sumHours">0<small>小时</small></b><span>累计专注</span></div>
+      <i class="sum-div"></i>
+      <div class="sum-item"><b id="sumStreak">0<small>天</small></b><span>连续打卡</span></div>
+    </div>
+  </header>
+
+  <main class="main">
+
+    <!-- ================= 待办 ================= -->
+    <section class="view is-active" id="view-todo">
+
+      <div class="card timer-card">
+        <div class="mode-pills" id="modeSwitch">
+          <button class="mode-btn is-active" data-mode="focus">专注</button>
+          <button class="mode-btn" data-mode="short">短休</button>
+          <button class="mode-btn" data-mode="long">长休</button>
+        </div>
+
+        <div class="ring-wrap mode-focus" id="ringWrap">
+          <svg class="ring" viewBox="0 0 240 240" aria-hidden="true">
+            <circle class="ring-track" cx="120" cy="120" r="104"/>
+            <circle class="ring-progress" id="ringProgress" cx="120" cy="120" r="104" transform="rotate(-90 120 120)"/>
+            <circle class="ring-knob" id="ringKnob" cx="120" cy="16" r="5.5"/>
+          </svg>
+          <div class="ring-center">
+            <div class="mascot" id="mascot">
+              <svg viewBox="0 0 48 48" aria-hidden="true">
+                <circle cx="24" cy="24" r="17" fill="#EFEAFF"/>
+                <g class="eyes">
+                  <circle cx="18.4" cy="22.5" r="2.2" fill="#5B4BD6"/>
+                  <circle cx="29.6" cy="22.5" r="2.2" fill="#5B4BD6"/>
+                </g>
+                <path class="mouth-idle" d="M20.6 28.4c1.6 1.7 4.8 1.7 6.4 0" fill="none" stroke="#5B4BD6" stroke-width="1.9" stroke-linecap="round"/>
+                <path class="mouth-happy" d="M20 27.6c1.4 2.6 6.6 2.6 8 0" fill="none" stroke="#5B4BD6" stroke-width="1.9" stroke-linecap="round"/>
+                <circle cx="13.6" cy="27.2" r="2.4" fill="#FFC5D3" opacity=".75"/>
+                <circle cx="34.4" cy="27.2" r="2.4" fill="#FFC5D3" opacity=".75"/>
+              </svg>
+            </div>
+            <div class="time" id="timeText">25:00</div>
+            <div class="phase" id="phaseText">准备专注</div>
+          </div>
+        </div>
+
+        <div class="timer-actions">
+          <button class="txt-btn" id="btnReset">重置</button>
+          <button class="btn-primary" id="btnStart">开始专注</button>
+          <button class="txt-btn" id="btnSkip">跳过</button>
+        </div>
+
+        <div class="today-line">
+          今日 <b id="todayCount">0</b>/<b id="todayGoal">8</b> 个番茄
+          <i class="dot"></i>
+          <b id="todayMinutes">0</b> 分钟
+        </div>
+      </div>
+
+      <div class="list-head">
+        <h2>今日待办</h2>
+        <span class="muted" id="taskSummary">0 项</span>
+      </div>
+
+      <form class="add-task" id="taskForm">
+        <input id="taskInput" type="text" maxlength="80" placeholder="添加任务，例如：背 50 个单词" autocomplete="off" enterkeyhint="done">
+        <button class="btn-add" type="submit" aria-label="添加任务">+</button>
+      </form>
+
+      <ul class="task-list" id="taskList"></ul>
+      <p class="empty" id="taskEmpty">还没有任务。点上面的加号，写下今天想做的事。</p>
+    </section>
+
+    <!-- ================= 待办集 ================= -->
+    <section class="view" id="view-sets">
+      <div class="list-head">
+        <h2>待办集</h2>
+        <button class="btn-soft small" id="btnAddSet">+ 新建</button>
+      </div>
+      <p class="page-hint">把任务按主题分组，比如「考研复习」「健身计划」。</p>
+      <div class="set-list" id="setList"></div>
+      <p class="empty" id="setEmpty">还没有待办集。按主题分组之后，一天的任务会清楚很多。</p>
+    </section>
+
+    <!-- ================= 数据统计 ================= -->
+    <section class="view" id="view-stats">
+
+      <div class="card">
+        <div class="card-title"><h2>今日专注</h2><span class="muted" id="todayDate">—</span></div>
+        <div class="triple">
+          <div class="tri"><b id="stCount">0</b><span>次数</span></div>
+          <div class="tri"><b id="stMinutes">0<small>分</small></b><span>时长</span></div>
+          <div class="tri"><b id="stAbandon">0</b><span>放弃次数</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><h2>打卡</h2><span class="muted" id="streakText">连续 0 天</span></div>
+        <div class="heat-wrap"><div class="heatmap" id="heatmap"></div></div>
+        <div class="check-row">
+          <span class="muted" id="monthText">本月 0 天</span>
+          <button class="btn-soft small" id="btnManualCheck">今日补打卡</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><h2>专注时长分布</h2></div>
+        <div class="range-row">
+          <button class="chev" id="rangePrev" aria-label="上一段">‹</button>
+          <span id="rangeLabel">—</span>
+          <button class="chev" id="rangeNext" aria-label="下一段">›</button>
+        </div>
+        <div class="seg" id="rangeSeg">
+          <button data-mode="day">日</button>
+          <button data-mode="week" class="is-active">周</button>
+          <button data-mode="month">月</button>
+        </div>
+
+        <div class="pie-box"><svg id="pie" viewBox="0 0 240 240"></svg></div>
+        <p class="pie-total" id="pieTotal">总计 0 分钟</p>
+
+        <button class="btn-soft wide" id="btnRecords">查看专注记录</button>
+        <ul class="legend" id="pieLegend"></ul>
+        <div class="records" id="recordList" hidden></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><h2>专注时段分布</h2><span class="muted" id="hourHint">按小时</span></div>
+        <div class="hour-chart" id="hourChart"></div>
+        <div class="hour-axis"><span>0</span><span>6</span><span>12</span><span>18</span><span>23</span></div>
+      </div>
+    </section>
+
+    <!-- ================= 我的 ================= -->
+    <section class="view" id="view-me">
+      <div class="card me-card">
+        <div class="me-avatar">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="17" fill="#EFEAFF"/>
+            <g class="eyes">
+              <circle cx="18.4" cy="22.5" r="2.2" fill="#5B4BD6"/>
+              <circle cx="29.6" cy="22.5" r="2.2" fill="#5B4BD6"/>
+            </g>
+            <path d="M20.6 28.4c1.6 1.7 4.8 1.7 6.4 0" fill="none" stroke="#5B4BD6" stroke-width="1.9" stroke-linecap="round"/>
+            <circle cx="13.6" cy="27.2" r="2.4" fill="#FFC5D3" opacity=".75"/>
+            <circle cx="34.4" cy="27.2" r="2.4" fill="#FFC5D3" opacity=".75"/>
+          </svg>
+        </div>
+        <div class="me-text">
+          <b>我的专注</b>
+          <span id="meSub">已经坚持 0 天</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><h2>专注设置</h2><span class="muted">改完立即生效</span></div>
+        <div class="field-list">
+          <label class="field"><span>专注时长</span><input type="number" id="setFocus" min="1" max="180"><em>分钟</em></label>
+          <label class="field"><span>短休息</span><input type="number" id="setShort" min="1" max="60"><em>分钟</em></label>
+          <label class="field"><span>长休息</span><input type="number" id="setLong" min="1" max="120"><em>分钟</em></label>
+          <label class="field"><span>长休间隔</span><input type="number" id="setRounds" min="2" max="12"><em>个番茄</em></label>
+          <label class="field"><span>每日目标</span><input type="number" id="setGoal" min="1" max="40"><em>个番茄</em></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><h2>提醒</h2></div>
+        <div class="switch-list">
+          <div class="switch-row">
+            <div><b>结束提示音</b><small>每一段结束时响一声</small></div>
+            <button class="switch is-on" id="swSound" role="switch" aria-checked="true"><i></i></button>
+          </div>
+          <div class="switch-row">
+            <div><b>桌面通知</b><small>切到别的窗口也能收到</small></div>
+            <button class="switch" id="swNotify" role="switch" aria-checked="false"><i></i></button>
+          </div>
+          <div class="switch-row">
+            <div><b>标题栏倒计时</b><small>标签页标题显示剩余时间</small></div>
+            <button class="switch is-on" id="swTitle" role="switch" aria-checked="true"><i></i></button>
+          </div>
+          <div class="switch-row">
+            <div><b>休息结束自动专注</b><small>不用手动点第二下</small></div>
+            <button class="switch" id="swAuto" role="switch" aria-checked="false"><i></i></button>
+          </div>
+          <div class="switch-row">
+            <div><b>计时中保持屏幕常亮</b><small>手机上避免锁屏打断</small></div>
+            <button class="switch is-on" id="swWake" role="switch" aria-checked="true"><i></i></button>
+          </div>
+          <div class="switch-row">
+            <div><b>背景音</b><small>专注时播放</small></div>
+            <div class="noise-chips" id="noiseChips">
+              <button class="chip is-active" data-noise="off">关</button>
+              <button class="chip" data-noise="rain">雨</button>
+              <button class="chip" data-noise="cafe">咖啡</button>
+              <button class="chip" data-noise="brown">棕噪</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><h2>备份</h2><span class="muted">数据只在这台设备</span></div>
+        <p class="muted small" id="backupMeta">上次备份：从未</p>
+        <p class="backup-age" id="backupAge"></p>
+        <div class="btn-row">
+          <button class="btn-primary soft" id="btnExport">导出备份</button>
+          <button class="btn-ghost" id="btnImport">导入备份</button>
+          <button class="btn-ghost" id="btnRestorePoint">回滚到备份点</button>
+          <input type="file" id="fileInput" accept="application/json,.json" hidden>
+        </div>
+        <p class="muted tiny">导出的 JSON 可以放到网盘或发给自己。导入时按记录合并，不会重复，也不会覆盖更新的数据。</p>
+        <div class="snap-box">
+          <div class="snap-head"><b>自动快照</b><span class="muted">每天首次打开存一份</span></div>
+          <div class="snap-list" id="snapList"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><h2>数据维护</h2><span class="muted" id="verLabel">v3</span></div>
+        <div class="data-row"><span>数据结构版本</span><b id="schemaVer">v3</b></div>
+        <div class="data-row"><span>上次体检</span><b id="lastCheck">从未</b></div>
+        <div class="data-row"><span>番茄记录</span><b id="dSessions">0 条</b></div>
+        <div class="data-row"><span>任务</span><b id="dTasks">0 个</b></div>
+        <div class="data-row"><span>占用空间</span><b id="dSize">0 KB</b></div>
+        <p class="health-msg" id="healthMsg">定期体检能找出重复或损坏的记录，点一下就好。</p>
+        <div class="btn-row">
+          <button class="btn-soft" id="btnHealth">一键体检</button>
+          <button class="btn-ghost" id="btnRepair" hidden>修复问题</button>
+        </div>
+        <details class="changelog">
+          <summary>更新记录</summary>
+          <ul id="changelogList"></ul>
+        </details>
+        <div class="btn-row danger-row"><button class="btn-danger" id="btnClear">清空全部数据</button></div>
+      </div>
+
+      <p class="footnote">专注打卡 · 本地存储 · 无账号 · 可离线</p>
+    </section>
+
+  </main>
+
+  <nav class="tabbar" id="tabbar">
+    <button class="tab is-active" data-view="todo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="3.6" width="16" height="16.8" rx="4.6"/>
+        <path d="M8.2 9.2h4.2"/>
+        <path d="M8.2 13.2h3"/>
+        <path d="M13.4 16.2l1.5 1.5 3-3.3"/>
+      </svg>
+      <span>待办</span>
+    </button>
+    <button class="tab" data-view="sets">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3.8 8.4c0-1.4 1.1-2.5 2.5-2.5h2.9c.7 0 1.3.3 1.8.8l1.2 1.3h5.5c1.4 0 2.5 1.1 2.5 2.5v6.6c0 1.4-1.1 2.5-2.5 2.5H6.3c-1.4 0-2.5-1.1-2.5-2.5V8.4Z"/>
+      </svg>
+      <span>待办集</span>
+    </button>
+    <button class="tab" data-view="stats">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="8.2"/>
+        <path d="M12 3.8V12l7.4 4.3"/>
+      </svg>
+      <span>数据统计</span>
+    </button>
+    <button class="tab" data-view="me">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="8.6" r="3.6"/>
+        <path d="M5.2 20c0-3.5 3-5.6 6.8-5.6s6.8 2.1 6.8 5.6"/>
+      </svg>
+      <span>我的</span>
+    </button>
+  </nav>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
