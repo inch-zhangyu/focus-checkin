@@ -2,6 +2,9 @@
 
 番茄钟 + 待办 + 每日打卡，手机和电脑通用。**数据只存在你自己的设备里，没有账号、没有服务器**，随时可以导出成 JSON 备份文件。
 
+> 在线地址：<https://inch-zhangyu.github.io/focus-checkin/>
+> 源码仓库：<https://github.com/inch-zhangyu/focus-checkin>
+
 手机端：
 
 <img src="preview-mobile.png" alt="待办页" width="270"> <img src="preview-mobile-stats.png" alt="数据统计" width="270">
