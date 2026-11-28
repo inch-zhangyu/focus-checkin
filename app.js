@@ -59,9 +59,10 @@
   const SNAP_STORE = 'focus-checkin:snapshots';
   const CORRUPT_STORE = 'focus-checkin:corrupt';
 
-  const DB_VERSION = 3;
+  const DB_VERSION = 4;
 
   const CHANGELOG = [
+    { v: 'v4', items: ['正计时模式（不靠倒计时）', '计时方式可随时切换', '记录区分倒计时 / 正计时'] },
     { v: 'v3', items: ['数据结构版本与自动迁移', '数据体检 + 一键修复', '新版本更新提示', '备份时效提醒与回滚'] },
     { v: 'v2', items: ['淡紫简约界面', '待办集与任务分组', '放弃次数统计', '日 / 周 / 月时长分布'] },
     { v: 'v1', items: ['番茄钟与每日打卡', '打卡热力图', '任务清单', 'JSON 导出导入'] },
@@ -89,10 +90,20 @@
         d.meta.migratedAt = new Date().toISOString();
       },
     },
+    {
+      to: 4,
+      run(d) {
+        d.settings = d.settings && typeof d.settings === 'object' ? d.settings : {};
+        if (!d.settings.timerStyle) d.settings.timerStyle = 'countdown';
+        if (Array.isArray(d.sessions)) for (const s of d.sessions) if (!s.src) s.src = 'countdown';
+        d.meta = d.meta && typeof d.meta === 'object' ? d.meta : {};
+        d.meta.schemaVersion = 4;
+      },
+    },
   ];
 
   const DEFAULT_SETTINGS = {
-    focus: 25, short: 5, long: 15, rounds: 4, goal: 8,
+    focus: 25, short: 5, long: 15, rounds: 4, goal: 8, timerStyle: 'countdown',
     sound: true, notify: false, titleCountdown: true, autoStart: false, wakeLock: true,
     noise: 'off', noiseVol: 35,
   };
@@ -141,6 +152,7 @@
           minutes: clamp(Number(x.minutes), 1, 600),
           taskId: x.taskId ? String(x.taskId) : null,
           taskTitle: x.taskTitle ? String(x.taskTitle) : null,
+          src: x.src === 'countup' ? 'countup' : 'countdown',
         }));
     }
     if (Array.isArray(raw.abandons)) {
@@ -315,6 +327,7 @@
   const timer = {
     mode: 'focus', running: false,
     total: 25 * 60000, remaining: 25 * 60000, endAt: 0,
+    countUp: false, startedAt: 0, elapsed: 0,
     round: 0, taskId: null,
   };
 
@@ -323,6 +336,30 @@
     return (mode === 'focus' ? s.focus : mode === 'short' ? s.short : s.long) * 60000;
   };
   const remainingMs = () => (timer.running ? Math.max(0, timer.endAt - Date.now()) : timer.remaining);
+  const elapsedMs = () => (timer.countUp
+    ? timer.elapsed + (timer.running ? Date.now() - timer.startedAt : 0)
+    : timer.total - remainingMs());
+  const fmtElapsed = (ms) => {
+    const t = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+    return h ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+  };
+
+  function setStyle(style) {
+    state.settings.timerStyle = style === 'countup' ? 'countup' : 'countdown';
+    timer.countUp = state.settings.timerStyle === 'countup';
+    timer.running = false;
+    timer.endAt = 0;
+    timer.startedAt = 0;
+    timer.elapsed = 0;
+    timer.mode = 'focus';
+    timer.total = modeMinutes('focus');
+    timer.remaining = timer.total;
+    save();
+    saveTimerState();
+    renderTimer();
+    setTitle();
+  }
 
   function setMode(mode, opts = {}) {
     timer.mode = mode;
@@ -339,9 +376,14 @@
 
   function startTimer() {
     if (timer.running) return;
-    if (timer.remaining <= 0) timer.remaining = timer.total;
-    timer.running = true;
-    timer.endAt = Date.now() + timer.remaining;
+    if (timer.countUp) {
+      timer.running = true;
+      timer.startedAt = Date.now();
+    } else {
+      if (timer.remaining <= 0) timer.remaining = timer.total;
+      timer.running = true;
+      timer.endAt = Date.now() + timer.remaining;
+    }
     saveTimerState();
     renderTimer();
     acquireWakeLock();
@@ -350,18 +392,29 @@
 
   function pauseTimer() {
     if (!timer.running) return;
-    timer.remaining = Math.max(0, timer.endAt - Date.now());
+    if (timer.countUp) {
+      timer.elapsed += Date.now() - timer.startedAt;
+      timer.startedAt = 0;
+    } else {
+      timer.remaining = Math.max(0, timer.endAt - Date.now());
+      timer.endAt = 0;
+    }
     timer.running = false;
-    timer.endAt = 0;
     saveTimerState();
     renderTimer();
     releaseWakeLock();
   }
 
   function resetTimer() {
+    if (timer.countUp) {
+      const mins = Math.floor(elapsedMs() / 60000);
+      if (mins >= 1 && !confirm(`已经专注 ${mins} 分钟，重置会丢弃这次，确定吗？`)) return;
+    }
     const abandoned = markAbandon('reset');
     timer.running = false;
     timer.endAt = 0;
+    timer.startedAt = 0;
+    timer.elapsed = 0;
     timer.total = modeMinutes(timer.mode);
     timer.remaining = timer.total;
     saveTimerState();
@@ -386,7 +439,7 @@
 
   function markAbandon(reason) {
     if (timer.mode !== 'focus') return false;
-    const elapsed = Math.round((timer.total - remainingMs()) / 60000);
+    const elapsed = Math.round((timer.countUp ? elapsedMs() : timer.total - remainingMs()) / 60000);
     if (elapsed < 1) return false;
     const task = state.tasks.find((t) => t.id === timer.taskId) || null;
     state.abandons.push({
@@ -399,9 +452,27 @@
 
   function tick() {
     if (!timer.running) return;
+    if (timer.countUp) { paintTimer(); return; }
     const left = timer.endAt - Date.now();
     if (left <= 0) { completePhase(); return; }
     paintTimer(left);
+  }
+
+  // 正计时：结束并记录
+  function finishCountUp() {
+    const minutes = Math.round(elapsedMs() / 60000);
+    if (minutes < 1) { toast('还不到 1 分钟，先不记录'); return; }
+    const task = state.tasks.find((t) => t.id === timer.taskId) || null;
+    timer.running = false;
+    timer.startedAt = 0;
+    timer.elapsed = 0;
+    recordSession(clamp(minutes, 1, 600), 'countup');
+    timer.round += 1;
+    playChime();
+    notify('专注已记录', `这次专注了 ${minutes} 分钟。`);
+    saveTimerState();
+    renderAll();
+    toast(`已记录 ${minutes} 分钟${task ? ' · ' + task.title : ''}`);
   }
 
   function completePhase() {
@@ -430,11 +501,12 @@
     renderAll();
   }
 
-  function recordSession(minutes) {
+  function recordSession(minutes, src) {
     const task = state.tasks.find((t) => t.id === timer.taskId) || null;
     state.sessions.push({
       id: uid(), ts: new Date().toISOString(), minutes,
       taskId: task ? task.id : null, taskTitle: task ? task.title : null,
+      src: src === 'countup' ? 'countup' : 'countdown',
     });
     save();
   }
@@ -444,6 +516,7 @@
       localStorage.setItem(TIMER_STORE, JSON.stringify({
         mode: timer.mode, running: timer.running, endAt: timer.endAt,
         remaining: timer.remaining, total: timer.total, round: timer.round, taskId: timer.taskId,
+        countUp: timer.countUp, startedAt: timer.startedAt, elapsed: timer.elapsed,
       }));
     } catch (e) { /* 忽略 */ }
   }
@@ -458,6 +531,15 @@
       timer.total = Number(t.total) || modeMinutes(t.mode);
       timer.round = Number(t.round) || 0;
       timer.taskId = t.taskId || null;
+      timer.countUp = state.settings.timerStyle === 'countup';
+      timer.elapsed = Number(t.elapsed) || 0;
+      timer.startedAt = Number(t.startedAt) || 0;
+      if (timer.countUp) {
+        timer.running = !!(t.running && t.startedAt);
+        timer.endAt = 0;
+        if (!timer.running) timer.startedAt = 0;
+        return true;
+      }
       if (t.running && t.endAt) {
         const left = t.endAt - Date.now();
         if (left > 0) {
@@ -615,17 +697,33 @@
     $('#sumStreak').innerHTML = `${streakDays(dailyMap())}<small>天</small>`;
   }
 
+  function setKnob(frac) {
+    const knob = $('#ringKnob');
+    if (!knob) return;
+    const ang = -Math.PI / 2 + clamp(frac, 0, 1) * Math.PI * 2;
+    knob.setAttribute('cx', (120 + 104 * Math.cos(ang)).toFixed(2));
+    knob.setAttribute('cy', (120 + 104 * Math.sin(ang)).toFixed(2));
+  }
+
   function paintTimer(leftMs) {
+    if (timer.countUp) {
+      const ms = elapsedMs();
+      const target = (state.settings.focus || 25) * 60000;
+      const progress = clamp(ms / target, 0, 1);
+      $('#timeText').textContent = fmtElapsed(ms);
+      $('#ringProgress').style.strokeDashoffset = String(RING_C * (1 - progress));
+      setKnob(progress);
+      $('#phaseText').textContent = timer.running
+        ? '正计时中'
+        : ms > 0 ? '已暂停 · 点「记录」保存' : '正计时 · 想专注多久都行';
+      setTitle();
+      return;
+    }
     const left = leftMs != null ? leftMs : remainingMs();
     const frac = clamp(left / (timer.total || 1), 0, 1);
     $('#timeText').textContent = mmss(left);
     $('#ringProgress').style.strokeDashoffset = String(RING_C * frac);
-    const knob = $('#ringKnob');
-    if (knob) {
-      const ang = -Math.PI / 2 + (1 - frac) * Math.PI * 2;
-      knob.setAttribute('cx', (120 + 104 * Math.cos(ang)).toFixed(2));
-      knob.setAttribute('cy', (120 + 104 * Math.sin(ang)).toFixed(2));
-    }
+    setKnob(1 - frac);
     const isBreak = timer.mode !== 'focus';
     $('#phaseText').textContent = timer.running ? (isBreak ? '休息中' : '专注中') : MODE_IDLE[timer.mode];
     setTitle(left);
@@ -634,7 +732,21 @@
   function renderTimer() {
     paintTimer();
     const btn = $('#btnStart');
-    btn.textContent = timer.running ? '暂停' : timer.mode === 'focus' ? '开始专注' : '开始休息';
+    btn.textContent = timer.running
+      ? '暂停'
+      : timer.countUp
+        ? (elapsedMs() > 0 ? '继续' : '开始计时')
+        : timer.mode === 'focus' ? '开始专注' : '开始休息';
+
+    const skip = $('#btnSkip');
+    if (skip) skip.textContent = timer.countUp ? '记录' : '跳过';
+
+    const card = $('.timer-card');
+    if (card) card.classList.toggle('is-countup', timer.countUp);
+
+    const styleBtn = $('#btnTimerStyle');
+    if (styleBtn) styleBtn.textContent = timer.countUp ? '切换为「倒计时」' : '切换为「正计时」';
+
     const wrap = $('#ringWrap');
     wrap.className = 'ring-wrap mode-' + timer.mode + (timer.mode === 'focus' ? '' : ' is-break');
     $$('#modeSwitch .mode-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.mode === timer.mode));
@@ -643,8 +755,10 @@
   const BASE_TITLE = '专注打卡';
   function setTitle(leftMs) {
     if (!state.settings.titleCountdown) { document.title = BASE_TITLE; return; }
-    if (timer.running) document.title = `${mmss(leftMs != null ? leftMs : remainingMs())} · ${MODE_LABEL[timer.mode]}`;
-    else document.title = BASE_TITLE;
+    if (!timer.running) { document.title = BASE_TITLE; return; }
+    document.title = timer.countUp
+      ? `${fmtElapsed(elapsedMs())} · 正计时`
+      : `${mmss(leftMs != null ? leftMs : remainingMs())} · ${MODE_LABEL[timer.mode]}`;
   }
 
   /* ---------------- 渲染：待办 ---------------- */
@@ -1181,10 +1295,20 @@
       if (timer.running) pauseTimer(); else startTimer();
     });
     $('#btnReset').addEventListener('click', resetTimer);
-    $('#btnSkip').addEventListener('click', skipPhase);
+    $('#btnSkip').addEventListener('click', () => {
+      if (timer.countUp) finishCountUp();
+      else skipPhase();
+    });
+    $('#btnTimerStyle').addEventListener('click', () => {
+      const next = timer.countUp ? 'countdown' : 'countup';
+      if (elapsedMs() >= 60000 && !confirm('切换计时方式会清空当前这次计时，继续吗？')) return;
+      setStyle(next);
+      toast(next === 'countup' ? '已切换为正计时：开始计时后点「记录」保存' : '已切换为倒计时');
+    });
 
     $$('#modeSwitch .mode-btn').forEach((b) => {
       b.addEventListener('click', () => {
+        if (timer.countUp) { toast('正计时模式下不分段，切回倒计时才能用休息'); return; }
         if (b.dataset.mode === timer.mode) return;
         if (timer.running || remainingMs() < timer.total) {
           if (!confirm('切换会中断当前回合，继续吗？')) return;

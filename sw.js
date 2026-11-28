@@ -1,6 +1,6 @@
 /* 专注打卡 · Service Worker
    策略：网络优先，失败回落缓存。这样改完文件刷新就是新版，离线也能打开。 */
-const CACHE = 'focus-checkin-v4';
+const CACHE = 'focus-checkin-v5';
 const ASSETS = [
   './',
   './index.html',
