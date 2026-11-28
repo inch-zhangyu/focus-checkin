@@ -59,9 +59,10 @@
   const SNAP_STORE = 'focus-checkin:snapshots';
   const CORRUPT_STORE = 'focus-checkin:corrupt';
 
-  const DB_VERSION = 4;
+  const DB_VERSION = 5;
 
   const CHANGELOG = [
+    { v: 'v5', items: ['正计时每满一个专注时长自动提醒', '提醒可在「我的」里关掉'] },
     { v: 'v4', items: ['正计时模式（不靠倒计时）', '计时方式可随时切换', '记录区分倒计时 / 正计时'] },
     { v: 'v3', items: ['数据结构版本与自动迁移', '数据体检 + 一键修复', '新版本更新提示', '备份时效提醒与回滚'] },
     { v: 'v2', items: ['淡紫简约界面', '待办集与任务分组', '放弃次数统计', '日 / 周 / 月时长分布'] },
@@ -100,11 +101,20 @@
         d.meta.schemaVersion = 4;
       },
     },
+    {
+      to: 5,
+      run(d) {
+        d.settings = d.settings && typeof d.settings === 'object' ? d.settings : {};
+        if (typeof d.settings.countupRemind !== 'boolean') d.settings.countupRemind = true;
+        d.meta = d.meta && typeof d.meta === 'object' ? d.meta : {};
+        d.meta.schemaVersion = 5;
+      },
+    },
   ];
 
   const DEFAULT_SETTINGS = {
     focus: 25, short: 5, long: 15, rounds: 4, goal: 8, timerStyle: 'countdown',
-    sound: true, notify: false, titleCountdown: true, autoStart: false, wakeLock: true,
+    sound: true, notify: false, titleCountdown: true, autoStart: false, wakeLock: true, countupRemind: true,
     noise: 'off', noiseVol: 35,
   };
 
@@ -327,7 +337,7 @@
   const timer = {
     mode: 'focus', running: false,
     total: 25 * 60000, remaining: 25 * 60000, endAt: 0,
-    countUp: false, startedAt: 0, elapsed: 0,
+    countUp: false, startedAt: 0, elapsed: 0, remindCount: 0,
     round: 0, taskId: null,
   };
 
@@ -352,6 +362,7 @@
     timer.endAt = 0;
     timer.startedAt = 0;
     timer.elapsed = 0;
+    timer.remindCount = 0;
     timer.mode = 'focus';
     timer.total = modeMinutes('focus');
     timer.remaining = timer.total;
@@ -379,6 +390,7 @@
     if (timer.countUp) {
       timer.running = true;
       timer.startedAt = Date.now();
+      timer.remindCount = Math.floor(timer.elapsed / (Math.max(1, state.settings.focus) * 60000));
     } else {
       if (timer.remaining <= 0) timer.remaining = timer.total;
       timer.running = true;
@@ -450,9 +462,23 @@
     return true;
   }
 
+  // 正计时：每满一个专注时长提醒一次
+  function checkCountUpReminder() {
+    if (!state.settings.countupRemind || !timer.running) return;
+    const interval = Math.max(1, state.settings.focus) * 60000;
+    const k = Math.floor(elapsedMs() / interval);
+    if (k <= timer.remindCount) return;
+    timer.remindCount = k;
+    saveTimerState();
+    const mins = Math.round(elapsedMs() / 60000);
+    playChime();
+    notify(`已经专注 ${mins} 分钟`, '要记录这次吗？点「记录」保存。');
+    toast(`已经 ${mins} 分钟了，记得点「记录」保存`);
+  }
+
   function tick() {
     if (!timer.running) return;
-    if (timer.countUp) { paintTimer(); return; }
+    if (timer.countUp) { paintTimer(); checkCountUpReminder(); return; }
     const left = timer.endAt - Date.now();
     if (left <= 0) { completePhase(); return; }
     paintTimer(left);
@@ -466,6 +492,7 @@
     timer.running = false;
     timer.startedAt = 0;
     timer.elapsed = 0;
+    timer.remindCount = 0;
     recordSession(clamp(minutes, 1, 600), 'countup');
     timer.round += 1;
     playChime();
@@ -516,7 +543,7 @@
       localStorage.setItem(TIMER_STORE, JSON.stringify({
         mode: timer.mode, running: timer.running, endAt: timer.endAt,
         remaining: timer.remaining, total: timer.total, round: timer.round, taskId: timer.taskId,
-        countUp: timer.countUp, startedAt: timer.startedAt, elapsed: timer.elapsed,
+        countUp: timer.countUp, startedAt: timer.startedAt, elapsed: timer.elapsed, remindCount: timer.remindCount,
       }));
     } catch (e) { /* 忽略 */ }
   }
@@ -534,6 +561,7 @@
       timer.countUp = state.settings.timerStyle === 'countup';
       timer.elapsed = Number(t.elapsed) || 0;
       timer.startedAt = Number(t.startedAt) || 0;
+      timer.remindCount = Number(t.remindCount) || 0;
       if (timer.countUp) {
         timer.running = !!(t.running && t.startedAt);
         timer.endAt = 0;
@@ -1080,6 +1108,7 @@
     swSet('#swTitle', s.titleCountdown);
     swSet('#swAuto', s.autoStart);
     swSet('#swWake', s.wakeLock);
+    swSet('#swRemind', s.countupRemind !== false);
     $$('#noiseChips .chip').forEach((c) => c.classList.toggle('is-active', c.dataset.noise === s.noise));
 
     $('#backupMeta').textContent = state.meta.lastBackupAt
@@ -1500,6 +1529,7 @@
     });
     swBind('#swTitle', 'titleCountdown', () => { setTitle(); });
     swBind('#swAuto', 'autoStart');
+    swBind('#swRemind', 'countupRemind');
     swBind('#swWake', 'wakeLock', (v) => { if (!v) releaseWakeLock(); else if (timer.running) acquireWakeLock(); });
 
     // 背景音
